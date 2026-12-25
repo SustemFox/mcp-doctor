@@ -66,12 +66,14 @@ mcp-doctor --json
 }
 ```
 
-The file may also be an array of `{ "name": "...", ... }` entries, or either form under a `"servers"` key. Entries with `"enabled": false` are skipped. A local server's `command` can be an array or a string plus `args`.
+The file may also be an array of `{ "name": "...", ... }` entries, or either form under a `"servers"` or `"mcpServers"` (Claude Desktop) key. Entries with `"enabled": false` are skipped. A local server's `command` can be an array or a string plus `args`.
 
 ```bash
 mcp-doctor --servers servers.json          # human output
 mcp-doctor --servers servers.json --json   # machine output
 ```
+
+> **Warning:** probing a local server runs the `command` from the file. Only run `--servers` (or a config) you trust, exactly as you would run the commands yourself.
 
 The exit code is **1** when any server is broken, in both output modes, so the step fails the build. An empty file is exit code 2.
 

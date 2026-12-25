@@ -34,12 +34,25 @@ const arg = (name) => {
 /** Config files are JSON with optional // comments and a possible BOM. */
 function readJsonc(path) {
   const raw = readFileSync(path, "utf8").replace(/^\uFEFF/, "").replace(/^\s*\/\/.*$/gm, "")
-  return JSON.parse(raw)
+  try {
+    return JSON.parse(raw)
+  } catch (err) {
+    console.error(`invalid JSON in ${path}: ${err.message}`)
+    process.exit(2)
+  }
 }
 
+for (const flag of ["--config", "--servers", "--url", "--cmd", "--timeout"]) {
+  const i = argv.indexOf(flag)
+  if (i >= 0 && (argv[i + 1] === undefined || argv[i + 1].startsWith("--"))) {
+    console.error(`${flag} needs a value`)
+    process.exit(2)
+  }
+}
 const cfgPath = arg("--config") || join(homedir(), ".config", "opencode", "opencode.jsonc")
 const serversPath = arg("--servers")
 let servers = []
+try {
 if (arg("--url")) {
   servers = [normalizeServer("remote", { url: arg("--url") })]
 } else if (arg("--cmd")) {
@@ -52,6 +65,10 @@ if (arg("--url")) {
   servers = serversFromList(readJsonc(serversPath))
 } else if (existsSync(cfgPath)) {
   servers = serversFromConfig(readJsonc(cfgPath))
+}
+} catch (err) {
+  console.error(err.message)
+  process.exit(2)
 }
 
 if (!servers.length) {

@@ -92,3 +92,46 @@ test("--servers with no servers is a usage error", () => {
     assert.match(r.stderr, /no MCP servers found/)
   })
 })
+
+test("args as a string is a clear error, not split by characters", () => {
+  assert.throws(() => normalizeServer("x", { command: "node", args: "-e x" }), /args must be an array/)
+})
+
+test("serversFromList unwraps mcpServers (Claude Desktop format)", () => {
+  const list = serversFromList({ mcpServers: { fs: { command: "npx", args: ["-y", "server-fs"] } } })
+  assert.equal(list.length, 1)
+  assert.equal(list[0].name, "fs")
+  assert.deepEqual(list[0].command, ["npx", "-y", "server-fs"])
+})
+
+test("--servers with invalid JSON exits 2 without a stack", () => {
+  const dir = mkdtempSync(join(tmpdir(), "mcp-doctor-"))
+  const file = join(dir, "servers.json")
+  writeFileSync(file, "{not json")
+  try {
+    const r = run(["--servers", file])
+    assert.equal(r.status, 2)
+    assert.match(r.stderr, /invalid JSON/)
+    assert.doesNotMatch(r.stderr, /at .*\.js:/)
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+test("--servers without a value is a usage error", () => {
+  const r = run(["--servers"])
+  assert.equal(r.status, 2)
+  assert.match(r.stderr, /--servers needs a value/)
+})
+
+test("a hung server times out and the CLI process exits with code 1", () => {
+  withServersFile({ hung: { command: [process.execPath, "-e", "setTimeout(() => {}, 60000)"] } }, (file) => {
+    const started = Date.now()
+    const r = spawnSync(process.execPath, [CLI, "--servers", file, "--json", "--timeout", "1000"],
+      { encoding: "utf8", timeout: 20000 })
+    assert.equal(r.error, undefined, "CLI must exit on its own, not be killed")
+    assert.equal(r.status, 1, r.stderr + r.stdout)
+    assert.ok(Date.now() - started < 15000, "must not wait for the hung server")
+    const report = JSON.parse(r.stdout)
+    assert.equal(report.broken, 1)
+    assert.match(report.results[0].problem, /did not answer in time/)
+  })
+})

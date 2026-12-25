@@ -10,10 +10,10 @@
 import { readFileSync, existsSync } from "node:fs"
 import { homedir } from "node:os"
 import { join } from "node:path"
-import { doctor, normalizeServer } from "../src/index.js"
+import { doctor, normalizeServer, serversFromConfig, serversFromList } from "../src/index.js"
 
 // --- CLI shell: --help / --version -------------------------------------------
-const HELP = "mcp-doctor — Health check for MCP servers.\n\nUSAGE\n  mcp-doctor                          read ~/.config/opencode/opencode.jsonc\n  mcp-doctor --url https://host/mcp   probe one remote server\n  mcp-doctor --cmd \"npx -y server\"    probe one stdio server\n\nCOMMANDS / OPTIONS\n  --config <path>  config file to read\n  --url <url>      probe a single remote MCP server\n  --cmd <command>  probe a single stdio MCP server\n  --timeout <ms>   handshake timeout (default 15000)\n  --json           machine-readable output\n\nExit code 1 when at least one server is broken.\n\nMIT · https://github.com/rustemmustafingovua-byte"
+const HELP = "mcp-doctor — Health check for MCP servers.\n\nUSAGE\n  mcp-doctor                          read ~/.config/opencode/opencode.jsonc\n  mcp-doctor --url https://host/mcp   probe one remote server\n  mcp-doctor --cmd \"npx -y server\"    probe one stdio server\n  mcp-doctor --servers servers.json   probe every server listed in a file\n\nCOMMANDS / OPTIONS\n  --config <path>  config file to read\n  --servers <file> JSON file of servers to probe (name -> entry, or an array)\n  --url <url>      probe a single remote MCP server\n  --cmd <command>  probe a single stdio MCP server\n  --timeout <ms>   handshake timeout (default 15000)\n  --json           machine-readable output\n\nExit code 1 when at least one server is broken.\n\nMIT · https://github.com/rustemmustafingovua-byte"
 const VERSION = "0.1.0"
 if (process.argv.includes("--help") || process.argv.includes("-h")) {
   console.log(HELP)
@@ -31,23 +31,31 @@ const arg = (name) => {
   return i >= 0 ? argv[i + 1] : undefined
 }
 
+/** Config files are JSON with optional // comments and a possible BOM. */
+function readJsonc(path) {
+  const raw = readFileSync(path, "utf8").replace(/^\uFEFF/, "").replace(/^\s*\/\/.*$/gm, "")
+  return JSON.parse(raw)
+}
+
 const cfgPath = arg("--config") || join(homedir(), ".config", "opencode", "opencode.jsonc")
+const serversPath = arg("--servers")
 let servers = []
 if (arg("--url")) {
   servers = [normalizeServer("remote", { url: arg("--url") })]
 } else if (arg("--cmd")) {
   servers = [normalizeServer("stdio", { command: arg("--cmd").split(/\s+/) })]
+} else if (serversPath) {
+  if (!existsSync(serversPath)) {
+    console.error(`no such servers file: ${serversPath}`)
+    process.exit(2)
+  }
+  servers = serversFromList(readJsonc(serversPath))
 } else if (existsSync(cfgPath)) {
-  const raw = readFileSync(cfgPath, "utf8").replace(/^\s*\/\/.*$/gm, "")
-  const cfg = JSON.parse(raw)
-  const mcp = cfg.mcp || {}
-  servers = Object.entries(mcp)
-    .filter(([, v]) => v && v.enabled !== false)
-    .map(([name, v]) => normalizeServer(name, v))
+  servers = serversFromConfig(readJsonc(cfgPath))
 }
 
 if (!servers.length) {
-  console.error("no MCP servers found — pass --url or --cmd, or point --config at your config")
+  console.error("no MCP servers found — pass --url, --cmd or --servers <file>, or point --config at your config")
   process.exit(2)
 }
 
@@ -67,6 +75,7 @@ if (argv.includes("--json")) {
   }
   if (report.broken) {
     console.log(`\n${report.broken} server(s) need attention`)
-    process.exitCode = 1
   }
 }
+// CI reads the exit code, not the pretty output: --json must fail the build too.
+if (report.broken) process.exitCode = 1

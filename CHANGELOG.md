@@ -7,7 +7,12 @@ All notable changes to this project follow
 ## [Unreleased]
 
 ### Added
+- `--servers <file>` probes every server in a JSON file, so CI can check a whole fleet
 - see the open issues — anything labelled 💰 Reward can be picked up
+
+### Fixed
+- the handshake timer is cleared once the server answers, so a healthy run no longer waits out `--timeout`
+- `--json` exits 1 when a server is broken, like the human output
 
 ## [0.1.0] - 2026-10-20
 

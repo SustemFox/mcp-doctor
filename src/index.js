@@ -32,7 +32,10 @@ export function normalizeServer(name, entry) {
   if (typeof entry === "string") return { name, type: "remote", url: entry }
   if (entry?.url) return { name, type: "remote", url: entry.url, headers: entry.headers }
   if (entry?.command) {
-    return { name, type: "local", command: entry.command, args: entry.args, env: entry.env, cwd: entry.cwd }
+    // OpenCode writes `command` as an array, Claude Desktop writes a string plus `args`.
+    // probe() destructures the array, so both have to arrive as one.
+    const command = typeof entry.command === "string" ? [entry.command, ...(entry.args || [])] : entry.command
+    return { name, type: "local", command, args: entry.args, env: entry.env, cwd: entry.cwd }
   }
   return { name, type: "unknown" }
 }
@@ -64,10 +67,16 @@ export async function probe(server, opts = {}) {
     }
     const client = new Client({ name: "mcp-doctor", version: "0.1.0" }, { capabilities: {} })
     const connect = client.connect(transport)
-    const timer = new Promise((_, reject) =>
-      setTimeout(() => reject(new Error("timeout: no answer in " + timeoutMs + "ms")), timeoutMs),
-    )
-    await Promise.race([connect, timer])
+    let timerId
+    const timer = new Promise((_, reject) => {
+      timerId = setTimeout(() => reject(new Error("timeout: no answer in " + timeoutMs + "ms")), timeoutMs)
+    })
+    try {
+      await Promise.race([connect, timer])
+    } finally {
+      // Otherwise the pending timer keeps the process alive for the whole timeout.
+      clearTimeout(timerId)
+    }
     const listed = await client.listTools()
     const tools = listed.tools || []
     const latencyMs = Date.now() - started
@@ -115,4 +124,30 @@ export function serversFromConfig(config) {
   return Object.entries(mcp)
     .filter(([, v]) => v && v.enabled !== false)
     .map(([name, v]) => normalizeServer(name, v))
+}
+
+/**
+ * Read servers from a --servers file: a list of `{ name, ... }` entries, a map
+ * of name -> entry, or either of those under a `servers` key.
+ */
+export function serversFromList(data) {
+  let list = data
+  if (data && typeof data === "object" && !Array.isArray(data)) {
+    const inner = data.servers
+    const isEntry =
+      typeof inner === "string" ||
+      (inner && typeof inner === "object" && ("command" in inner || "url" in inner))
+    if (inner !== undefined && !isEntry) list = inner
+  }
+  if (Array.isArray(list)) {
+    return list
+      .filter((entry) => entry && entry.enabled !== false)
+      .map((entry, i) => normalizeServer(entry.name || `server-${i + 1}`, entry))
+  }
+  if (list && typeof list === "object") {
+    return Object.entries(list)
+      .filter(([, v]) => v && v.enabled !== false)
+      .map(([name, v]) => normalizeServer(name, v))
+  }
+  return []
 }
